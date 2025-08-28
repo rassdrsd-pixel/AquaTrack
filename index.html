@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AquaTrack - Pengingat Minum Air</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.5s ease-out;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        .modal {
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+        }
+        .modal.hidden {
+            opacity: 0;
+            visibility: hidden;
+        }
+        .spinner {
+            border: 2px solid rgba(0,0,0,.1);
+            border-radius: 50%;
+            border-top-color: #3b82f6;
+            width: 16px;
+            height: 16px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-blue-50 text-gray-800 py-8 md:py-12">
+
+    <div id="app" class="w-full max-w-md mx-auto p-4 md:p-6 bg-white rounded-2xl shadow-lg">
+        <header class="text-center mb-6">
+            <h1 class="text-2xl font-bold text-blue-600">AquaTrack</h1>
+            <p class="text-gray-500">Tetap terhidrasi, tetap sehat!</p>
+        </header>
+
+        <!-- Main Progress Display -->
+        <main class="flex flex-col items-center justify-center">
+            <div class="relative w-48 h-48 md:w-56 md:h-56 mb-6">
+                <svg class="w-full h-full" viewBox="0 0 120 120">
+                    <circle class="text-blue-100" stroke-width="10" stroke="currentColor" fill="transparent" r="52" cx="60" cy="60"/>
+                    <circle id="progress-circle" class="progress-ring__circle text-blue-500" stroke-width="10" stroke-linecap="round" stroke="currentColor" fill="transparent" r="52" cx="60" cy="60"/>
+                </svg>
+                <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span id="current-intake" class="text-3xl md:text-4xl font-bold text-blue-700">0</span>
+                    <span class="text-sm text-gray-500">/ <span id="target-intake">2500</span> ml</span>
+                    <span id="progress-percent" class="mt-1 text-lg font-semibold text-blue-500">0%</span>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="w-full flex flex-col space-y-3">
+                 <button id="add-water-btn" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-xl shadow-md transition-transform transform hover:scale-105">
+                    Tambah <span id="glass-size-label">250</span>ml Air
+                </button>
+                <div class="grid grid-cols-2 gap-3">
+                    <button id="settings-btn" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-xl transition">Pengaturan</button>
+                    <button id="history-btn" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-xl transition">Riwayat</button>
+                </div>
+                 <button id="get-fact-btn" class="mt-3 w-full bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-semibold py-2 px-4 rounded-xl transition flex items-center justify-center gap-2">
+                    ✨ Dapatkan Fakta Air
+                    <div id="fact-spinner" class="spinner hidden"></div>
+                </button>
+            </div>
+             <!-- Gemini Fact & Message Display -->
+            <div id="message-container" class="mt-4 p-4 rounded-lg text-center hidden w-full">
+                <p id="message-text"></p>
+            </div>
+        </main>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm">
+            <h2 class="text-xl font-bold mb-4 text-center">Pengaturan</h2>
+            <form id="settings-form">
+                <div class="mb-4">
+                    <label for="weight" class="block text-sm font-medium text-gray-700 mb-1">Berat Badan (kg)</label>
+                    <input type="number" id="weight" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" placeholder="Contoh: 60">
+                </div>
+                <div class="mb-4">
+                    <label for="gender" class="block text-sm font-medium text-gray-700 mb-1">Jenis Kelamin</label>
+                    <select id="gender" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                        <option value="male">Pria</option>
+                        <option value="female">Wanita</option>
+                    </select>
+                </div>
+                 <button type="button" id="calculate-target-btn" class="w-full text-sm text-blue-600 hover:underline mb-4">Hitung Rekomendasi Target</button>
+                <div class="mb-4">
+                    <label for="daily-target" class="block text-sm font-medium text-gray-700 mb-1">Target Harian (ml)</label>
+                    <input type="number" id="daily-target" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" placeholder="Contoh: 2500">
+                </div>
+                <div class="mb-4">
+                    <label for="glass-size" class="block text-sm font-medium text-gray-700 mb-1">Ukuran Gelas/Botol (ml)</label>
+                    <input type="number" id="glass-size" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" placeholder="Contoh: 250">
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Waktu Notifikasi Aktif</label>
+                    <div class="flex items-center gap-2">
+                        <input type="time" id="start-time" class="w-full p-2 border border-gray-300 rounded-lg">
+                        <span>-</span>
+                        <input type="time" id="end-time" class="w-full p-2 border border-gray-300 rounded-lg">
+                    </div>
+                </div>
+                 <div class="flex items-center justify-between mb-4">
+                    <label for="notification-toggle" class="text-sm font-medium text-gray-700">Aktifkan Notifikasi</label>
+                    <input type="checkbox" id="notification-toggle" class="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button type="button" id="close-settings-btn" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-xl">Batal</button>
+                    <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-xl">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- History Modal -->
+    <div id="history-modal" class="modal hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md">
+            <h2 class="text-xl font-bold mb-4 text-center">Riwayat Minum Mingguan</h2>
+            <div id="history-chart" class="flex justify-around items-end h-48 p-4 border-b border-gray-200">
+                <!-- Chart bars will be generated by JS -->
+            </div>
+            <div id="history-list" class="mt-4 max-h-48 overflow-y-auto">
+                <!-- History list items will be generated by JS -->
+            </div>
+            <button id="close-history-btn" class="mt-6 w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-xl">Tutup</button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM Elements
+            const currentIntakeEl = document.getElementById('current-intake');
+            const targetIntakeEl = document.getElementById('target-intake');
+            const progressPercentEl = document.getElementById('progress-percent');
+            const progressCircle = document.getElementById('progress-circle');
+            const addWaterBtn = document.getElementById('add-water-btn');
+            const glassSizeLabel = document.getElementById('glass-size-label');
+            const settingsBtn = document.getElementById('settings-btn');
+            const historyBtn = document.getElementById('history-btn');
+            const settingsModal = document.getElementById('settings-modal');
+            const historyModal = document.getElementById('history-modal');
+            const closeSettingsBtn = document.getElementById('close-settings-btn');
+            const closeHistoryBtn = document.getElementById('close-history-btn');
+            const settingsForm = document.getElementById('settings-form');
+            const calculateTargetBtn = document.getElementById('calculate-target-btn');
+            const getFactBtn = document.getElementById('get-fact-btn');
+            const factSpinner = document.getElementById('fact-spinner');
+            const messageContainer = document.getElementById('message-container');
+            const messageText = document.getElementById('message-text');
+            const weightInput = document.getElementById('weight');
+            const genderInput = document.getElementById('gender');
+            const dailyTargetInput = document.getElementById('daily-target');
+            const glassSizeInput = document.getElementById('glass-size');
+            const startTimeInput = document.getElementById('start-time');
+            const endTimeInput = document.getElementById('end-time');
+            const notificationToggle = document.getElementById('notification-toggle');
+            const historyChart = document.getElementById('history-chart');
+            const historyList = document.getElementById('history-list');
+
+            // App State
+            let settings = {
+                weight: 60,
+                gender: 'male',
+                dailyTarget: 2500,
+                glassSize: 250,
+                startTime: '08:00',
+                endTime: '22:00',
+                notifications: false
+            };
+            let dailyProgress = {};
+
+            const radius = progressCircle.r.baseVal.value;
+            const circumference = 2 * Math.PI * radius;
+            progressCircle.style.strokeDasharray = `${circumference} ${circumference}`;
+            progressCircle.style.strokeDashoffset = circumference;
+
+            // --- FUNCTIONS ---
+
+            function getTodayDateString() {
+                const today = new Date();
+                const year = today.getFullYear();
+                const month = String(today.getMonth() + 1).padStart(2, '0');
+                const day = String(today.getDate()).padStart(2, '0');
+                return `${year}-${month}-${day}`;
+            }
+
+            function loadData() {
+                const savedSettings = localStorage.getItem('aquaTrackSettings');
+                if (savedSettings) settings = JSON.parse(savedSettings);
+                const savedProgress = localStorage.getItem('aquaTrackProgress');
+                if (savedProgress) dailyProgress = JSON.parse(savedProgress);
+            }
+
+            function saveData() {
+                localStorage.setItem('aquaTrackSettings', JSON.stringify(settings));
+                localStorage.setItem('aquaTrackProgress', JSON.stringify(dailyProgress));
+            }
+
+            function updateUI() {
+                const today = getTodayDateString();
+                const currentIntake = dailyProgress[today] || 0;
+                currentIntakeEl.textContent = currentIntake;
+                targetIntakeEl.textContent = settings.dailyTarget;
+                glassSizeLabel.textContent = settings.glassSize;
+                const percent = Math.min(Math.round((currentIntake / settings.dailyTarget) * 100), 100);
+                progressPercentEl.textContent = `${percent}%`;
+                const offset = circumference - (percent / 100) * circumference;
+                progressCircle.style.strokeDashoffset = offset;
+                if (percent >= 100) {
+                    progressPercentEl.textContent = "Target Tercapai! 🎉";
+                }
+            }
+
+            function addWater() {
+                const today = getTodayDateString();
+                const currentIntake = dailyProgress[today] || 0;
+                dailyProgress[today] = currentIntake + settings.glassSize;
+                saveData();
+                updateUI();
+            }
+
+            function showModal(modal) { modal.classList.remove('hidden'); }
+            function hideModal(modal) { modal.classList.add('hidden'); }
+
+            function populateSettingsForm() {
+                weightInput.value = settings.weight;
+                genderInput.value = settings.gender;
+                dailyTargetInput.value = settings.dailyTarget;
+                glassSizeInput.value = settings.glassSize;
+                startTimeInput.value = settings.startTime;
+                endTimeInput.value = settings.endTime;
+                notificationToggle.checked = settings.notifications;
+            }
+
+            function handleSettingsSave(e) {
+                e.preventDefault();
+                settings = {
+                    weight: parseInt(weightInput.value) || 60,
+                    gender: genderInput.value,
+                    dailyTarget: parseInt(dailyTargetInput.value) || 2500,
+                    glassSize: parseInt(glassSizeInput.value) || 250,
+                    startTime: startTimeInput.value,
+                    endTime: endTimeInput.value,
+                    notifications: notificationToggle.checked
+                };
+                if (settings.notifications) requestNotificationPermission();
+                saveData();
+                updateUI();
+                hideModal(settingsModal);
+            }
+            
+            function showMessage(message, type = 'info') {
+                messageText.textContent = message;
+                messageContainer.classList.remove('hidden', 'bg-indigo-50', 'text-indigo-800', 'bg-red-100', 'text-red-800');
+                if (type === 'error') {
+                    messageContainer.classList.add('bg-red-100', 'text-red-800');
+                } else { // 'info'
+                    messageContainer.classList.add('bg-indigo-50', 'text-indigo-800');
+                }
+            }
+
+            function calculateRecommendedTarget() {
+                const weight = parseInt(weightInput.value);
+                if (isNaN(weight) || weight <= 0) {
+                    showMessage('Masukkan berat badan yang valid.', 'error');
+                    setTimeout(() => messageContainer.classList.add('hidden'), 3000);
+                    return;
+                }
+                const recommendation = Math.round((weight * 33) / 50) * 50;
+                dailyTargetInput.value = recommendation;
+            }
+
+            function renderHistory() {
+                historyChart.innerHTML = '';
+                historyList.innerHTML = '';
+                const today = new Date();
+                let maxIntake = 0;
+                const historyData = [];
+                for (let i = 6; i >= 0; i--) {
+                    const date = new Date(today);
+                    date.setDate(today.getDate() - i);
+                    const dateString = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+                    const intake = dailyProgress[dateString] || 0;
+                    if (intake > maxIntake) maxIntake = intake;
+                    historyData.push({ date, intake });
+                }
+                if (maxIntake === 0) maxIntake = settings.dailyTarget;
+                const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+                historyData.forEach(data => {
+                    const dayName = days[data.date.getDay()];
+                    const barHeight = (data.intake / maxIntake) * 100;
+                    const barContainer = document.createElement('div');
+                    barContainer.className = 'flex flex-col items-center h-full justify-end';
+                    const bar = document.createElement('div');
+                    bar.className = 'w-6 md:w-8 bg-blue-400 rounded-t-md hover:bg-blue-500 transition-all';
+                    bar.style.height = `${barHeight}%`;
+                    bar.title = `${data.intake} ml`;
+                    const label = document.createElement('span');
+                    label.className = 'text-xs mt-1';
+                    label.textContent = dayName;
+                    barContainer.append(bar, label);
+                    historyChart.appendChild(barContainer);
+                });
+                historyData.reverse().forEach(data => {
+                    const listItem = document.createElement('div');
+                    listItem.className = 'flex justify-between items-center p-2 border-b';
+                    const formattedDate = data.date.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+                    const percentage = Math.round((data.intake / settings.dailyTarget) * 100);
+                    listItem.innerHTML = `<div><p class="font-semibold">${formattedDate}</p><p class="text-sm text-gray-500">${data.intake} ml / ${settings.dailyTarget} ml</p></div><div class="font-bold text-blue-600">${percentage}%</div>`;
+                    historyList.appendChild(listItem);
+                });
+            }
+
+            // --- Gemini API Call ---
+            async function getWaterFact() {
+                getFactBtn.disabled = true;
+                factSpinner.classList.remove('hidden');
+                showMessage('Mencari fakta menarik...', 'info');
+
+                const prompt = "Berikan satu fakta menarik dan singkat dalam Bahasa Indonesia tentang pentingnya minum air untuk kesehatan.";
+                const apiKey = ""; // API key is handled by the environment
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+                
+                try {
+                    const payload = { contents: [{ parts: [{ text: prompt }] }] };
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`API request failed with status ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const fact = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                    if (fact) {
+                        showMessage(fact.trim(), 'info');
+                    } else {
+                        throw new Error("Tidak ada konten yang diterima dari API.");
+                    }
+                } catch (error) {
+                    console.error("Error fetching water fact:", error);
+                    showMessage("Maaf, gagal mendapatkan fakta saat ini. Coba lagi nanti.", 'error');
+                } finally {
+                    getFactBtn.disabled = false;
+                    factSpinner.classList.add('hidden');
+                }
+            }
+
+            // --- NOTIFICATIONS ---
+            function requestNotificationPermission() {
+                if (!('Notification' in window)) {
+                    showMessage('Browser ini tidak mendukung notifikasi desktop.', 'error');
+                    return;
+                }
+                if (Notification.permission !== 'granted') {
+                    Notification.requestPermission();
+                }
+            }
+            
+            function showNotification() {
+                if (Notification.permission === 'granted') {
+                    const motivationalMessages = [
+                        "Waktunya minum! Segelas lagi menuju target harian!",
+                        "Jangan lupa hidrasi, ya. Tubuhmu butuh air.",
+                        "Yuk, minum air dulu sebentar.",
+                        "Sudah minum? Ayo capai target sehatmu hari ini!",
+                        "Sedikit lagi! Tetap semangat untuk tetap terhidrasi."
+                    ];
+                    const message = motivationalMessages[Math.floor(Math.random() * motivationalMessages.length)];
+                    new Notification('AquaTrack - Waktunya Minum!', {
+                        body: message,
+                        icon: 'https://placehold.co/192x192/3B82F6/FFFFFF?text=💧'
+                    });
+                }
+            }
+            
+            function checkNotifications() {
+                if (!settings.notifications || Notification.permission !== 'granted') return;
+                const now = new Date();
+                const today = getTodayDateString();
+                const currentIntake = dailyProgress[today] || 0;
+                if (currentIntake >= settings.dailyTarget) return;
+                const [startHour, startMinute] = settings.startTime.split(':');
+                const [endHour, endMinute] = settings.endTime.split(':');
+                const startTime = new Date();
+                startTime.setHours(startHour, startMinute, 0);
+                const endTime = new Date();
+                endTime.setHours(endHour, endMinute, 0);
+                if (now >= startTime && now <= endTime) {
+                    showNotification();
+                }
+            }
+
+            function init() {
+                loadData();
+                if (!localStorage.getItem('aquaTrackSettings')) {
+                    showModal(settingsModal);
+                }
+                populateSettingsForm();
+                updateUI();
+                addWaterBtn.addEventListener('click', addWater);
+                settingsBtn.addEventListener('click', () => {
+                    populateSettingsForm();
+                    showModal(settingsModal);
+                });
+                historyBtn.addEventListener('click', () => {
+                    renderHistory();
+                    showModal(historyModal);
+                });
+                getFactBtn.addEventListener('click', getWaterFact);
+                closeSettingsBtn.addEventListener('click', () => hideModal(settingsModal));
+                closeHistoryBtn.addEventListener('click', () => hideModal(historyModal));
+                settingsForm.addEventListener('submit', handleSettingsSave);
+                calculateTargetBtn.addEventListener('click', calculateRecommendedTarget);
+                setInterval(checkNotifications, 1.5 * 60 * 60 * 1000);
+            }
+
+            init();
+        });
+    </script>
+</body>
+</html>
